@@ -204,10 +204,12 @@ function Invoke-Compose {
   $account=Assert-Mail
   if((Match-UI $t::Edit '^Subject$') -or (Match-UI $t::TabItem '^Editing ')){throw 'Existing draft'}
   Click (Only (Match-UI $t::Button '^New (email|mail)$'))
+  Start-Sleep -Milliseconds 850
   $from=Only (Match-UI $t::Button '^From: ' | Where-Object {$_.Current.AutomationId -match '_FROM$'})
   if($from.Current.Name -ine ('From: '+$account)){
    Expand $from
    Click (Get-Control $t::RadioButton '' $account)
+   Start-Sleep -Milliseconds 550
   }
   $null=Button ('From: '+$account)
   if(Get-Value (Field 'Subject')){throw 'Not a blank draft'}
@@ -267,7 +269,7 @@ function Get-Row {
 }
 function Invoke-Message {
  $null=Assert-Mail
- if(Match-UI $t::Edit '^Subject$'){throw 'Active composer'}
+ if((Match-UI $t::Edit '^Subject$') -and $req.action -notin 'markRead','markUnread'){throw 'Active composer'}
  if($req.action -eq 'read'){
   $list=Only (Match-UI $t::List '^Message list( |$)')
   $row=Only (Find-Elements $list $t::ListItem|Where-Object {$_.Current.AutomationId -ceq $req.row})
@@ -289,16 +291,23 @@ function Invoke-Message {
  if($action -in 'markRead','markUnread'){
   $label=if($action -eq 'markRead'){'Mark as read'}else{'Mark as unread'}
   Click (Find-Elements $row $t::Button|Where-Object {$_.Current.Name -eq $label})
+  $inverse=if($action -eq 'markRead'){'Mark as unread'}else{'Mark as read'}
+  $list=Only (Match-UI $t::List '^Message list( |$)')
+  $current=Only (Find-Elements $list $t::ListItem|Where-Object {$_.Current.AutomationId -ceq $req.row})
+  return @{requested=$action;verified=[bool](Find-Elements $current $t::Button|Where-Object {$_.Current.Name -eq $inverse})}
  }elseif($action -eq 'move'){
   Expand (Get-Control $t::Button 'RibbonOverflowMenu-overflow' '')
   Expand (Get-Control $t::MenuItem '' 'Move to')
   $null=Only (Get-Folders (Get-Root)|Where-Object {$_.name -ceq $req.destination})
   $target=Get-Control $t::MenuItem '' $req.destination
+  if(!$target.Current.IsEnabled){throw 'Action unavailable'}
   $null=Get-Row
   Click $target
  }elseif($action -in 'archive','delete','toggleFlag'){
+  if($action -eq 'delete' -and $req.folder -in 'Deleted Items','Trash','Deleted','Junk Email'){throw 'Permanent deletion is unavailable'}
   $control=@{archive=@('505','Archive');delete=@('519','Delete');toggleFlag=@('','Flag / Unflag')}[$action]
   $target=Get-Control $t::Button $control[0] $control[1]
+  if(!$target.Current.IsEnabled){throw 'Action unavailable'}
   $null=Get-Row
   Click $target
  }else{throw 'Unknown message action'}
@@ -474,6 +483,8 @@ function Dispatch {
 }
 try {Dispatch | ConvertTo-Json -Depth 8 -Compress} catch {
  $lines=[regex]::Matches($_.ScriptStackTrace,'line (\d+)')|ForEach-Object {$_.Groups[1].Value}
- [Console]::Error.WriteLine('UI checks '+($lines -join ','))
+ if($_.Exception.Message -in 'Action unavailable','Permanent deletion is unavailable'){
+  [Console]::Error.WriteLine('Action unavailable')
+ }else{[Console]::Error.WriteLine('UI checks '+($lines -join ','))}
  exit 1
 }

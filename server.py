@@ -43,6 +43,10 @@ def desktop(handle, action, mailbox="", folder="", contains="", offset=0, **extr
             timeout=45,
         )
     if p.returncode:
+        if b"Action unavailable" in p.stderr:
+            raise RuntimeError(
+                "Action unavailable in this view. Permanent deletion is unsupported."
+            )
         detail = re.search(rb"UI checks [0-9,]+", p.stderr)
         raise RuntimeError(
             (detail.group().decode() + " " if detail else "")
@@ -372,7 +376,7 @@ def outlook_attach(
     title: str,
     filename: str,
 ) -> dict:
-    """Upload an explicitly requested file from Downloads/Outlook-MCP to open draft or solo event. Identity is mailbox ID for draft, account address for event. Title is exact subject or event title."""
+    """Upload an explicitly requested file from Downloads/Outlook-MCP to open draft or solo event. Identity is mailbox ID for draft, account address for event. Title is exact subject or event title. Adding an attachment can immediately save the event."""
     path = input_file(filename)
     with desktop_session():
         args = (
