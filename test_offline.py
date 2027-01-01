@@ -5,10 +5,24 @@ import server
 
 
 class ContractTests(unittest.TestCase):
+    def test_edit_draft(self):
+        target = (123, "primaryMailboxRoot_test", "Exact subject")
+        body = "First\r\nSecond — £"
+        with patch("server.desktop") as desktop:
+            with self.assertRaises(ValueError):
+                server.outlook_edit_draft(*target, operation="replaceBody")
+            desktop.assert_not_called()
+            server.outlook_edit_draft(*target, operation="replaceBody", body=body)
+            desktop.assert_called_once_with(
+                123, "changeDraft", target[1], subject=target[2], body=body, attachment=""
+            )
+            server.outlook_edit_draft(*target)
+            self.assertEqual(desktop.call_args.args[1], "draftInfo")
+
     def test_registry(self):
         tools = server.app._tool_manager.list_tools()
         self.assertTrue(
-            {"outlook_compose", "outlook_attach", "outlook_calendar", "outlook_read"}
+            {"outlook_compose", "outlook_attach", "outlook_calendar", "outlook_read", "outlook_edit_draft"}
             <= {t.name for t in tools}
         )
         self.assertFalse(any("send" in t.name for t in tools))

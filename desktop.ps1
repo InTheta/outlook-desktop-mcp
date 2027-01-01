@@ -116,6 +116,10 @@ function Invoke-Desktop {
  if(!(Get-Folder).selected){throw 'Selection changed'}
  if($req.action -eq 'search'){return Invoke-Search}
  $lists=@(Find-Elements $w $t::List|Where-Object {$_.Current.Name -match '^Message list( |$)'})
+ if(!$lists.Count -and $req.action -eq 'messages' -and $f.name -eq 'Drafts' -and
+    (Match-UI $t::Text '^Nothing in Drafts$') -and (Get-Folder).selected){
+  return @{row_ids=@();mailbox=$req.mailbox;folder=$f.name;selected=$true;scope='Outlook reports empty Drafts';matches=0;items=@()}
+ }
  if($lists.Count -ne 1){throw 'No unique message list'}
  if($req.action -in 'next','previous'){
   $parent=@(Find-Elements $lists[0] $t::ListItem)[0]
@@ -172,7 +176,9 @@ function Get-Value($e){$e.GetCurrentPattern($val).Current.Value}
 function Set-Value($e,$value){
  $e.GetCurrentPattern($val).SetValue($value)
  Start-Sleep -Milliseconds 200
- if((Get-Value $e).TrimEnd() -cne $value.TrimEnd()){throw 'Editor rejected value'}
+ $actual=(Get-Value $e) -replace '\r\n?',"`n"
+ $expected=$value -replace '\r\n?',"`n"
+ if($actual.TrimEnd() -cne $expected.TrimEnd()){throw 'Editor rejected value'}
 }
 function Assert-Mail {
  $r=Get-Root
@@ -180,11 +186,30 @@ function Assert-Mail {
  if(Get-Value (Get-Control $t::ComboBox 'topSearchInput' '')){throw 'Active search'}
  return $r.Current.Name
 }
+function Get-DraftAccount {
+ # Detached editors have no mailbox tree. Resolve the ID only against
+ # Mail windows owned by this same Outlook process.
+ $owner=$w.Current.ProcessId
+ $names=@(foreach($candidate in $a::RootElement.FindAll('Children',[System.Windows.Automation.PropertyCondition]::new($a::ProcessIdProperty,$owner))){
+  if($candidate.Current.Name -notmatch ' - Outlook$' -and $candidate.Current.NativeWindowHandle -ne $req.handle){continue}
+  foreach($tree in (Find-Elements $candidate $t::Tree)){
+   foreach($item in (Find-Elements $tree $t::TreeItem)){
+    if($item.Current.AutomationId -cmatch '^(primary|shared)MailboxRoot_' -and $item.Current.AutomationId -ceq $req.mailbox){$item.Current.Name}
+   }
+  }
+ })
+ $account=Only ($names|Sort-Object -Unique)
+ if($account -notmatch '^[^\s@]+@[^\s@]+$'){throw 'Unknown draft account'}
+ return $account
+}
 function Assert-Draft {
- $r=Get-Root
+ $account=Get-DraftAccount
  $from=Only (Match-UI $t::Button '^From: ' | Where-Object {$_.Current.AutomationId -match '_FROM$'})
- if($from.Current.Name -ine ('From: '+$r.Current.Name) -or (Get-Value (Field 'Subject')) -cne $req.subject){throw 'Draft changed'}
- $null=Get-Control $t::Button 'discardCompose' 'Discard'
+ $subject=Field 'Subject'
+ if($from.Current.Name -ine ('From: '+$account) -or (Get-Value $subject) -cne $req.subject){throw 'Draft changed'}
+ if($subject.Current.AutomationId -cne ($from.Current.AutomationId -creplace '_FROM$','_SUBJECT')){throw 'Mixed editors'}
+ $null=Field 'Message body'
+ $null=Get-Control $t::Button 'recipient-well-label-to' 'To'
 }
 function Get-Attachments {
  foreach($l in (Match-UI $t::List 'attachments')){
@@ -252,7 +277,7 @@ function Invoke-Compose {
  }
  Assert-Draft
  $body=Get-Value (Field 'Message body')
- return @{from=(Get-Root).Current.Name;subject=$req.subject;body=$body;attachments=@(Get-Attachments|ForEach-Object {$_.Current.Name});savedIndicator=[bool](Match-UI $t::Text '^Draft saved');state='open unsent draft'}
+ return @{from=(Get-DraftAccount);subject=$req.subject;body=$body;attachments=@(Get-Attachments|ForEach-Object {$_.Current.Name});savedIndicator=[bool](Match-UI $t::Text '^Draft saved');state='open unsent draft'}
 }
 function Save-File {
  $e=Get-Attachment

@@ -49,14 +49,25 @@ async def test():
                     and d["body"].strip() == "Unsent test only"
                 )
                 verified = True
+                stage = "reject mismatched draft"
+                for mismatch in ({"subject": subject + " wrong"}, {"mailbox": m + "_wrong"}):
+                    result = await s.call_tool(
+                        "outlook_edit_draft",
+                        {**draft, **mismatch, "operation": "replaceBody", "body": "Unexpected edit"},
+                    )
+                    assert result.isError
+                    unchanged = await call("edit_draft", **draft)
+                    assert unchanged["body"].strip() == "Unsent test only"
                 stage = "edit"
+                revised = "Revised unsent test\r\nSecond line — £"
                 d = await call(
                     "edit_draft",
                     **draft,
                     operation="replaceBody",
-                    body="Revised unsent test"
+                    body=revised,
                 )
-                assert d["body"].strip() == "Revised unsent test"
+                for state in (d, await call("edit_draft", **draft)):
+                    assert state["body"].strip().splitlines() == revised.splitlines()
                 stage = "attach"
                 up = await call(
                     "attach",
