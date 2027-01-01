@@ -1,0 +1,80 @@
+import unittest, tempfile
+from pathlib import Path
+from unittest.mock import patch
+import server
+
+
+class ContractTests(unittest.TestCase):
+    def test_registry(self):
+        tools = server.app._tool_manager.list_tools()
+        self.assertTrue(
+            {"outlook_compose", "outlook_attach", "outlook_calendar", "outlook_read"}
+            <= {t.name for t in tools}
+        )
+        self.assertFalse(any("send" in t.name for t in tools))
+
+    def test_appointment_times(self):
+        day = "2030-01-08T"
+        self.assertEqual(
+            server.schedule(day + "00:30", day + "12:30"),
+            {
+                "Start date": "2030-01-08",
+                "Start time": "12:30 AM",
+                "End time": "12:30 PM",
+            },
+        )
+        for end in [day + "00:00", day + "00:30", "2030-01-09T02:00"]:
+            with self.assertRaises(ValueError):
+                server.schedule(day + "00:30", end)
+
+    def test_file_boundary(self):
+        with tempfile.TemporaryDirectory() as base, patch(
+            "server.exchange", return_value=Path(base)
+        ):
+            p = Path(base) / "test file.txt"
+            p.write_bytes(b"test")
+            self.assertEqual(server.input_file(p.name), p)
+            for name in [
+                "../test",
+                "..",
+                "NUL.txt",
+                "a:b",
+                "C:\\test",
+                "\\\\remote\\test",
+                "file*",
+                "bad?name",
+            ]:
+                with self.assertRaises(ValueError):
+                    server.input_file(name)
+            link = Path(base) / "another"
+            link.hardlink_to(p)
+            with self.assertRaises(ValueError):
+                server.input_file(p.name)
+
+    def test_invalid_requests(self):
+        with patch("server.desktop") as driver:
+            for address in [
+                "test@example.invalid\nBcc: t@example.invalid",
+                "a{ENTER}@example.org",
+                "a;b@example.org",
+            ]:
+                with self.assertRaises(ValueError):
+                    server.outlook_draft_recipient(1, "account", "subject", address)
+            with self.assertRaises(ValueError):
+                server.outlook_change_message(
+                    1, "account", "Inbox", "row", "move", "Always move to Other inbox"
+                )
+            with self.assertRaises(ValueError):
+                server.outlook_edit_draft(1, "account", "subject", "replaceBody")
+            driver.assert_not_called()
+
+    def test_mutex(self):
+        with server.desktop_session(), server.desktop_session():
+            pass
+
+    def test_calendar_no_send(self):
+        source = Path(__file__).with_name("desktop.ps1").read_text()
+        self.assertNotIn("Click (Button 'Send", source)
+        self.assertIn("Assert-Solo", source)
+        self.assertIn("Are you sure you want to delete this event?", source)
+        self.assertNotIn("{ENTER}", source.upper())
