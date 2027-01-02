@@ -59,7 +59,7 @@ async def test():
                     unchanged = await call("edit_draft", **draft)
                     assert unchanged["body"].strip() == "Unsent test only"
                 stage = "edit"
-                revised = "Revised unsent test\r\nSecond line — £"
+                revised = "Revised unsent test — £"
                 d = await call(
                     "edit_draft",
                     **draft,

@@ -1,10 +1,27 @@
-import unittest, tempfile
+import subprocess, unittest, tempfile
 from pathlib import Path
 from unittest.mock import patch
 import server
 
 
 class ContractTests(unittest.TestCase):
+    def test_rich_edit_plan(self):
+        subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-File",
+             str(Path(__file__).with_name("test_rich.ps1"))],
+            check=True, timeout=15,
+        )
+
+    def test_no_plain_text_fallback(self):
+        source = Path(__file__).with_name("desktop.ps1").read_text()
+        edit = source.split("elseif($req.action -eq 'changeDraft'){")[1].split("}elseif")[0]
+        self.assertIn("Assert-Draft", edit)
+        self.assertIn("Edit-Span", edit)
+        self.assertNotIn("Set-Value", edit)
+        rich = Path(__file__).with_name("rich.ps1").read_text()
+        for unsafe in ("SendWait(", ".SetValue(", "Set-Value ", "Clipboard"):
+            self.assertNotIn(unsafe, rich)
+
     def test_edit_draft(self):
         target = (123, "primaryMailboxRoot_test", "Exact subject")
         body = "First\r\nSecond — £"

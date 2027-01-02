@@ -320,7 +320,11 @@ def outlook_edit_draft(
     body: str | None = None,
     attachment: str = "",
 ) -> dict:
-    """Inspect an exact open draft, replace body, remove an exact file label or discard only if explicitly requested."""
+    """Inspect the active draft first. For replaceBody pass the inspected body with one
+    unique inline change. Preserve all other text including signatures. Outlook must
+    have focus during typing. Mixed styles and multi-paragraph rewrites are refused.
+    Inspect after errors before any retry. Remove an exact attachment or discard
+    only when explicitly requested."""
     if operation == "replaceBody" and body is None:
         raise ValueError("Missing replacement")
     op = dict(

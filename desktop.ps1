@@ -220,10 +220,13 @@ function Get-Attachment {
  Only (Get-Attachments | Where-Object {$_.Current.Name -ceq $req.attachment})
 }
 function Start-File($button){
- Expand (Button $button)
+ $attachButton=Button $button
+ if($attachButton.GetCurrentPattern($ex).Current.ExpandCollapseState -ne 'Expanded'){Expand $attachButton}
+ for($i=0;$i -lt 10 -and !(Match-UI $t::MenuItem '^Browse this computer$');$i++){Start-Sleep -Milliseconds 150}
  Click (Get-Control $t::MenuItem '' 'Browse this computer')
  return @{dialog='Open'}
 }
+. (Join-Path $PSScriptRoot 'rich.ps1')
 function Invoke-Compose {
  if($req.action -eq 'compose'){
   $account=Assert-Mail
@@ -243,7 +246,7 @@ function Invoke-Compose {
   Set-Value (Field 'Message body') $req.body
  }elseif($req.action -eq 'changeDraft'){
   Assert-Draft
-  Set-Value (Field 'Message body') $req.body
+  Edit-Span
  }elseif($req.action -eq 'recipient'){
   Assert-Draft
   $to=Get-Control $t::Group '' 'To'
@@ -259,6 +262,7 @@ function Invoke-Compose {
  }elseif($req.action -eq 'discard'){
   Assert-Draft
   Click (Get-Control $t::Button 'discardCompose' 'Discard')
+  for($i=0;$i -lt 10 -and !(Match-UI $t::Text '^Discard message$');$i++){Start-Sleep -Milliseconds 160}
   $null=Get-Control $t::Text '' 'Discard message'
   $null=Get-Control $t::Text '' 'Are you sure you want to discard this draft?'
   Click (Button 'OK')
